@@ -5,6 +5,8 @@ import type {
   BlendMode,
   Clip,
   ClipKind,
+  EffectKind,
+  FilterSettings,
   Project,
   ShapeKind,
   ShapeSettings,
@@ -12,6 +14,8 @@ import type {
   TextSettings,
   Track,
   TrackKind,
+  Transform,
+  TransitionKind,
 } from "./types";
 
 export const MIN_CLIP = 0.12;
@@ -68,6 +72,9 @@ export function createClip(init: ClipInit): Clip {
     color: init.color ?? "#1c1815",
     premium: init.premium ?? false,
     label: init.label,
+    locked: false,
+    hidden: false,
+    muted: false,
   };
 }
 
@@ -160,7 +167,7 @@ export function updateClipFilter(
 
 export function removeClip(project: Project, clipId: string, ripple: boolean): Project {
   const found = findClip(project, clipId);
-  if (!found) return project;
+  if (!found || found.clip.locked) return project;
   const removedEnd = found.clip.start + found.clip.duration;
   const gap = found.clip.duration;
   return touch({
@@ -209,7 +216,7 @@ export function moveClip(
   targetTrackId?: string,
 ): Project {
   const found = findClip(project, clipId);
-  if (!found) return project;
+  if (!found || found.clip.locked) return project;
   const targetTrack = targetTrackId
     ? project.tracks.find((track) => track.id === targetTrackId)
     : found.track;
@@ -242,7 +249,7 @@ export function trimClip(
   time: number,
 ): Project {
   const found = findClip(project, clipId);
-  if (!found) return project;
+  if (!found || found.clip.locked) return project;
   const clip = found.clip;
   const end = clip.start + clip.duration;
   if (edge === "start") {
@@ -261,7 +268,7 @@ export function trimClip(
 
 export function splitClip(project: Project, clipId: string, at: number): Project {
   const found = findClip(project, clipId);
-  if (!found) return project;
+  if (!found || found.clip.locked) return project;
   const clip = found.clip;
   const end = clip.start + clip.duration;
   if (at <= clip.start + MIN_CLIP || at >= end - MIN_CLIP) return project;
@@ -289,7 +296,7 @@ export function splitClip(project: Project, clipId: string, at: number): Project
 
 export function duplicateClip(project: Project, clipId: string): Project {
   const found = findClip(project, clipId);
-  if (!found) return project;
+  if (!found || found.clip.locked) return project;
   const copy: Clip = {
     ...found.clip,
     id: uid("clp"),
@@ -372,6 +379,16 @@ export function applyTemplate(project: Project, template: Template): Project {
   });
 }
 
+/** Estilo das legendas do projeto: importar SRT/VTT/TXT preserva o visual já escolhido. */
+export function captionStyleBase(project: Project): TextSettings {
+  const existing = project.tracks
+    .filter((item) => item.kind === "text" && item.name.toLowerCase().includes("legenda"))
+    .flatMap((item) => item.clips)
+    .find((clip) => clip.text)?.text;
+  if (existing) return { ...existing, content: "" };
+  return { ...DEFAULT_TEXT, content: "", size: 5.5, background: "#100d0a", animation: "pop" };
+}
+
 export function replaceCaptionTrack(
   project: Project,
   cues: { start: number; duration: number; text: string }[],
@@ -380,19 +397,14 @@ export function replaceCaptionTrack(
     project.tracks.find(
       (item) => item.kind === "text" && item.name.toLowerCase().includes("legenda"),
     ) ?? createTrack("text", "Legendas");
+  const base = captionStyleBase(project);
   const clips = cues.map((cue) =>
     createClip({
       kind: "text",
       start: cue.start,
       duration: Math.max(MIN_CLIP, cue.duration),
       label: cue.text.slice(0, 22),
-      text: {
-        ...DEFAULT_TEXT,
-        content: cue.text,
-        size: 5.5,
-        background: "#100d0a",
-        animation: "pop",
-      },
+      text: { ...base, content: cue.text },
     }),
   );
   const exists = project.tracks.some((item) => item.id === track.id);
@@ -497,7 +509,219 @@ export function premiumItems(project: Project): string[] {
   return [...labels];
 }
 
+/** Normaliza projetos salvos antes da existência de travas/ocultação/silêncio por clipe. */
+export function ensureClipFlags(project: Project): Project {
+  let changed = false;
+  const tracks = project.tracks.map((track) => {
+    let trackChanged = false;
+    const clips = track.clips.map((clip) => {
+      if (clip.locked !== undefined && clip.hidden !== undefined && clip.muted !== undefined) {
+        return clip;
+      }
+      changed = true;
+      trackChanged = true;
+      return {
+        ...clip,
+        locked: clip.locked ?? false,
+        hidden: clip.hidden ?? false,
+        muted: clip.muted ?? false,
+      };
+    });
+    return trackChanged ? { ...track, clips } : track;
+  });
+  return changed ? { ...project, tracks } : project;
+}
+
 export function ensureTracks(project: Project): Project {
-  if (project.tracks.some((track) => track.kind === "video")) return project;
-  return { ...project, tracks: [createTrack("video", "Principal"), ...project.tracks] };
+  const base = ensureClipFlags(project);
+  if (base.tracks.some((track) => track.kind === "video")) return base;
+  return { ...base, tracks: [createTrack("video", "Principal"), ...base.tracks] };
+}
+
+export const SPEED_MIN = 0.1;
+export const SPEED_MAX = 10;
+
+function cloneClip(clip: Clip, start: number): Clip {
+  return {
+    ...clip,
+    id: uid("clp"),
+    start,
+    filter: { ...clip.filter },
+    transform: { ...clip.transform },
+    text: clip.text ? { ...clip.text } : null,
+    shape: clip.shape ? { ...clip.shape } : null,
+  };
+}
+
+function overlaps(clips: Clip[], start: number, duration: number, ignoreId = ""): boolean {
+  return clips.some(
+    (clip) =>
+      clip.id !== ignoreId &&
+      start < clip.start + clip.duration - 1e-3 &&
+      start + duration > clip.start + 1e-3,
+  );
+}
+
+/** Copiar/colar atributos: guarda só o estilo, sem a mídia nem a posição. */
+export interface ClipStyle {
+  filter: FilterSettings;
+  transform: Transform;
+  text: TextSettings | null;
+  shape: ShapeSettings | null;
+  effect: EffectKind;
+  transition: TransitionKind;
+  transitionDuration: number;
+  blend: BlendMode;
+  rounded: number;
+  opacity: number;
+  volume: number;
+  fadeIn: number;
+  fadeOut: number;
+  speed: number;
+}
+
+export function clipStyle(clip: Clip): ClipStyle {
+  return {
+    filter: { ...clip.filter },
+    transform: { ...clip.transform },
+    text: clip.text ? { ...clip.text } : null,
+    shape: clip.shape ? { ...clip.shape } : null,
+    effect: clip.effect,
+    transition: clip.transition,
+    transitionDuration: clip.transitionDuration,
+    blend: clip.blend,
+    rounded: clip.rounded,
+    opacity: clip.opacity,
+    volume: clip.volume,
+    fadeIn: clip.fadeIn,
+    fadeOut: clip.fadeOut,
+    speed: clip.speed,
+  };
+}
+
+/** Cola o estilo copiado; texto e forma só entram quando o destino é do mesmo tipo. */
+export function applyClipStyle(project: Project, clipId: string, style: ClipStyle): Project {
+  const found = findClip(project, clipId);
+  if (!found || found.clip.locked) return project;
+  const target = found.clip;
+  const patch: Partial<Clip> = {
+    filter: { ...style.filter },
+    transform: { ...style.transform },
+    effect: style.effect,
+    transition: style.transition,
+    transitionDuration: style.transitionDuration,
+    blend: style.blend,
+    rounded: style.rounded,
+    opacity: style.opacity,
+    fadeIn: style.fadeIn,
+    fadeOut: style.fadeOut,
+  };
+  if (target.kind === "video" || target.kind === "audio") {
+    patch.volume = style.volume;
+    patch.speed = style.speed;
+  }
+  if (target.kind === "text" && style.text) patch.text = { ...style.text };
+  if (target.kind === "shape" && style.shape) patch.shape = { ...style.shape };
+  return updateClip(project, clipId, patch);
+}
+
+/** Cola um clipe copiado na trilha de origem, no instante pedido. */
+export function pasteClip(
+  project: Project,
+  clip: Clip,
+  trackId: string,
+  at: number,
+): { project: Project; clipId: string | null } {
+  const track =
+    project.tracks.find((item) => item.id === trackId) ??
+    project.tracks.find((item) => item.kind === (clip.kind === "audio" ? "audio" : "video"));
+  if (!track || track.locked) return { project, clipId: null };
+  const copy = cloneClip(clip, Math.max(0, at));
+  copy.locked = false;
+  copy.start = resolveCollision(track.clips, copy, copy.start);
+  return { project: addClip(project, track.id, copy), clipId: copy.id };
+}
+
+/** Separa o áudio de um clipe de vídeo numa trilha de áudio sincronizada. */
+export function detachAudio(project: Project, clipId: string): Project {
+  const found = findClip(project, clipId);
+  if (!found || found.clip.locked) return project;
+  const clip = found.clip;
+  if (clip.kind !== "video" || !clip.mediaId) return project;
+
+  const audioClip: Clip = {
+    ...cloneClip(clip, clip.start),
+    kind: "audio",
+    label: `${clip.label} · áudio`,
+    text: null,
+    shape: null,
+    transform: { ...clip.transform },
+    opacity: 1,
+    hidden: false,
+    muted: false,
+    locked: false,
+  };
+
+  const existing = project.tracks.filter((track) => track.kind === "audio");
+  const free = existing.find((track) => !overlaps(track.clips, clip.start, clip.duration));
+  const extra = free ? null : createTrack("audio", `Áudio ${existing.length + 1}`);
+  const target = free ?? extra!;
+  const base = extra ? { ...project, tracks: [...project.tracks, extra] } : project;
+  const mutedOriginal = updateClip(base, clipId, { muted: true, volume: 0 });
+  return addClip(mutedOriginal, target.id, audioClip);
+}
+
+/** Velocidade constante 0,1x–10x mantendo o mesmo trecho de mídia. */
+export function setClipSpeed(project: Project, clipId: string, speed: number): Project {
+  const found = findClip(project, clipId);
+  if (!found || found.clip.locked) return project;
+  const nextSpeed = clamp(speed, SPEED_MIN, SPEED_MAX);
+  const mediaSpan = found.clip.duration * found.clip.speed;
+  return updateClip(project, clipId, {
+    speed: nextSpeed,
+    duration: Math.max(MIN_CLIP, mediaSpan / nextSpeed),
+  });
+}
+
+/** Repete o clipe N vezes como clipes editáveis, logo depois do original. */
+export function loopClip(project: Project, clipId: string, times: number): Project {
+  const found = findClip(project, clipId);
+  if (!found || found.clip.locked) return project;
+  const count = clamp(Math.round(times), 1, 20);
+  if (count < 2) return project;
+  const clips = [...found.track.clips];
+  let cursor = found.clip.start + found.clip.duration;
+  for (let index = 1; index < count; index += 1) {
+    const copy = cloneClip(found.clip, cursor);
+    copy.locked = false;
+    copy.start = resolveCollision(clips, copy, cursor);
+    clips.push(copy);
+    cursor = copy.start + copy.duration;
+  }
+  return touch({
+    ...project,
+    tracks: project.tracks.map((track) =>
+      track.id === found.track.id ? { ...track, clips: sortClips(clips) } : track,
+    ),
+  });
+}
+
+export function cutPoints(project: Project): number[] {
+  const points = new Set<number>([0]);
+  for (const clip of allClips(project)) {
+    points.add(clip.start);
+    points.add(clip.start + clip.duration);
+  }
+  return [...points].sort((a, b) => a - b);
+}
+
+/** Corte anterior (-1) ou seguinte (1) a partir do instante atual. */
+export function nextCutTime(project: Project, time: number, direction: 1 | -1): number {
+  const points = cutPoints(project);
+  const epsilon = 1e-3;
+  if (direction === 1) {
+    return points.find((point) => point > time + epsilon) ?? points[points.length - 1] ?? time;
+  }
+  const before = points.filter((point) => point < time - epsilon);
+  return before[before.length - 1] ?? 0;
 }

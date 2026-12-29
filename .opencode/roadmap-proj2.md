@@ -9,11 +9,15 @@ Base: protótipo web cobre 25 itens, quase todos parciais; nada marcado como pro
 - Gates: parcial — prévia e exportação partilham o mesmo render e 30 fps no preset padrão; 5 aparelhos verdes por teste; falta a prova com dois vídeos reais
 
 ## F1 — MVP (69 itens)
-- [ ] A01, A03, A04, A05, A07, A08, A09, A10, A11, A12, A18, A25, A26, A28, A31; B01, B02, B03, B04, B18, B28; C01, C11
-- [ ] D10, D11, D12, D15, D17; E01, E02, E07, E14; F01, F24
-- [ ] G01, G02, G20, G21; H01, H02, H10, H11, H22; L01, L02, L06, L07, L13, L15, L16, L17, L18, L25, L30
-- [ ] M01, M03, M05, M07, M15, M16, M18; P01, P04, P05, P08, P09, P10, P11, P12
-- Gates: pendente — 98% exportações; 99,5% sem travar
+- [x] A11 copiar/colar + colar atributos · A18 separar áudio · A25 navegação por cortes · A26 loop de trecho, velocidade de prévia e só áudio · A31 travar/ocultar/silenciar por clipe · C01 velocidade 0,1x–10x · C11 repetir clipe N vezes
+- [x] D11 guias de zona segura na prévia · G20 SRT/VTT/TXT ida e volta com estilo preservado · G21 quebra de linha automática · L07 quadro PNG/JPG + capa · L16 zona segura na exportação · L17 tamanho e tempo estimados · L30 resumo antes de confirmar · M01 salvamento automático
+- [x] P09 pt-BR nativo · P10 nada sobe sem escolha explícita
+- [ ] A01, A03, A04, A05, A07, A08, A09, A10, A12, A28; B01, B02, B03, B04, B18, B28
+- [ ] D10, D12, D15, D17; E01, E02, E07, E14; F01, F24
+- [ ] G01, G02; H01, H02, H10, H11, H22
+- [ ] L01, L02, L06, L13, L15, L18, L25
+- [ ] M03, M05, M07, M15, M16, M18; P01, P04, P05, P08, P11, P12
+- Gates F1: parcial — `tsc --noEmit` limpo · `vitest run` 55 testes verdes (17 novos em `editing.test.ts`) · lint sem erros · build verde · no preview: copiar→colar criou o segundo clipe, travar marcou o clipe e persistiu (`savedLocked: 1`), repetir 3× gerou 4 clipes em 0/3/6/9 s, guias de zona segura apareceram na prévia e na exportação. Faltam as metas de 98% de exportações e 99,5% de sessões sem travar em aparelhos reais.
 
 ## F2 — Edição completa (111 itens)
 - [ ] A02, A06, A14, A15, A21, A22, A23, A24, A27, A29, A30; B06, B07, B08, B09, B11, B12, B13, B14, B19, B25, B26, B27; C02, C03, C05, C06, C09, C12
@@ -43,4 +47,5 @@ Base: protótipo web cobre 25 itens, quase todos parciais; nada marcado como pro
 - [ ] M12; N01, N02, N03, N04, N05, N06, N07, N08, N09, N10, N11, N12; O05, O15, O17, O19
 - Gates: pendente — demanda e margem por recurso
 
-> Próximo remix: fechar F0 com dois vídeos reais e abrir F1 (MVP, 69 itens). Já pronto e reutilizável por F1: formas procedurais + 8 modos de mesclagem, perfil automático de aparelho e os 38 testes de base.
+> Próximo remix: F0 segue bloqueado apenas pela prova com dois vídeos reais (a automação do preview não envia arquivos). Em F1, continuar pelos itens de timeline ainda abertos (A01, A04, A05, A07, A08, A09, A10, A12, A28) e por B01/B03/B04 (alças na tela, recorte e proporções), depois E01/E02 (controles de cor completos) e H02 (keyframes de volume).
+> Já pronto e reutilizável: formas procedurais + 8 modos de mesclagem, perfil automático de aparelho, `wrapWords` (quebra de linha), `safe-zones.ts` (7 redes) e 55 testes de base.

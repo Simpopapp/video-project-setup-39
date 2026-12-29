@@ -86,6 +86,12 @@ export interface Clip {
   color: string;
   premium: boolean;
   label: string;
+  /** Trava edições no clipe sem apagá-lo. */
+  locked: boolean;
+  /** Esconde só a imagem do clipe; o áudio continua. */
+  hidden: boolean;
+  /** Silencia só este clipe, independente da trilha. */
+  muted: boolean;
 }
 
 export interface Track {
@@ -108,6 +114,8 @@ export interface Project {
   tracks: Track[];
   previewQuality: PreviewQuality;
   plan: Plan;
+  /** Instante usado como capa do projeto (exportação de capa). */
+  coverTime?: number;
 }
 
 export interface MediaAsset {

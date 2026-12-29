@@ -189,10 +189,18 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
   };
 }
 
+export type FrameFormat = "png" | "jpeg";
+
+export const FRAME_MIME: Record<FrameFormat, string> = {
+  png: "image/png",
+  jpeg: "image/jpeg",
+};
+
 export async function exportFrameBlob(
   project: Project,
   time: number,
   height = 1080,
+  format: FrameFormat = "png",
 ): Promise<Blob | null> {
   const size = exportSize(project.aspect, height);
   const canvas = document.createElement("canvas");
@@ -203,7 +211,11 @@ export async function exportFrameBlob(
   syncMedia(project, time, false);
   drawFrame(ctx, project, time, { getVideo, getImage });
   return new Promise((resolve) => {
-    canvas.toBlob((blob) => resolve(blob), "image/png");
+    canvas.toBlob(
+      (blob) => resolve(blob),
+      FRAME_MIME[format],
+      format === "jpeg" ? 0.92 : undefined,
+    );
   });
 }
 

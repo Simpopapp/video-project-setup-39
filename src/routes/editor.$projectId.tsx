@@ -1,12 +1,18 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import {
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   Download,
+  Ear,
   Pause,
   Play,
   Redo2,
   Repeat,
+  Repeat1,
+  ShieldCheck,
   SkipBack,
+  SkipForward,
   Snowflake,
   Sparkles,
   Undo2,
@@ -38,22 +44,29 @@ import {
   MIN_CLIP,
   addClip,
   addShapeClip,
+  applyClipStyle,
   applySilenceCuts,
+  clipStyle,
   createClip,
   createShapeClip,
   createTrack,
+  detachAudio,
   duplicateClip,
   findClip,
+  nextCutTime,
+  pasteClip,
   projectDuration,
   removeClip,
   replaceCaptionTrack,
   splitClip,
+  type ClipStyle,
 } from "@/lib/editor/project";
+import { SAFE_ZONES, safeZoneForAspect, type SafeZoneId } from "@/lib/editor/safe-zones";
 import { detectSilencesFromBlob } from "@/lib/editor/silence";
 import { getMedia, putMedia } from "@/lib/editor/storage";
-import { cuesFromProject, parseSubtitles, toSrt } from "@/lib/editor/subtitles";
+import { cuesFromProject, parseSubtitleFile, toSrt, toTxt, toVtt } from "@/lib/editor/subtitles";
 import { formatDuration, uid } from "@/lib/editor/time";
-import type { MediaAsset, Project, ShapeKind, TrackKind } from "@/lib/editor/types";
+import type { Clip, MediaAsset, Project, ShapeKind, TrackKind } from "@/lib/editor/types";
 import { useEditor } from "@/lib/editor/use-editor";
 import { usePlayback } from "@/lib/editor/use-playback";
 
@@ -84,11 +97,27 @@ function EditorPage() {
   const editor = useEditor(projectId);
   const project = editor.project;
   const duration = project ? Math.max(projectDuration(project), 0.2) : 0.2;
-  const { time, seek, playing, toggle, loop, setLoop } = usePlayback(project, duration);
+  const {
+    time,
+    seek,
+    playing,
+    toggle,
+    loop,
+    setLoop,
+    rate,
+    setRate,
+    region,
+    setRegion,
+    playRange,
+  } = usePlayback(project, duration);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
   const [mediaVersion, setMediaVersion] = useState(0);
   const [exportOpen, setExportOpen] = useState(false);
   const [device, setDevice] = useState<DeviceProfile | null>(null);
+  const [clipboard, setClipboard] = useState<{ clip: Clip; trackId: string } | null>(null);
+  const [styleClipboard, setStyleClipboard] = useState<ClipStyle | null>(null);
+  const [safeZone, setSafeZone] = useState<SafeZoneId | null>(null);
+  const [audioOnly, setAudioOnly] = useState(false);
 
   useEffect(() => {
     setDevice(detectDeviceProfile());
@@ -97,6 +126,62 @@ function EditorPage() {
   const selected =
     project && selectedClipId ? (findClip(project, selectedClipId)?.clip ?? null) : null;
   const apply = editor.apply;
+
+  const copySelected = () => {
+    if (!project || !selected) return;
+    const track = project.tracks.find((item) => item.clips.some((clip) => clip.id === selected.id));
+    if (!track) return;
+    setClipboard({ clip: { ...selected }, trackId: track.id });
+    toast.success("Clipe copiado");
+  };
+
+  const pasteAtPlayhead = () => {
+    if (!project || !clipboard) return;
+    const pasted = pasteClip(project, clipboard.clip, clipboard.trackId, time);
+    if (!pasted.clipId) {
+      toast.error("Não foi possível colar nesta trilha");
+      return;
+    }
+    apply(() => pasted.project);
+    setSelectedClipId(pasted.clipId);
+    toast.success("Clipe colado");
+  };
+
+  const copySelectedStyle = () => {
+    if (!selected) return;
+    setStyleClipboard(clipStyle(selected));
+    toast.success("Estilo copiado");
+  };
+
+  const pasteSelectedStyle = () => {
+    if (!selected || !styleClipboard) return;
+    apply((state) => applyClipStyle(state, selected.id, styleClipboard));
+    toast.success("Estilo colado no clipe");
+  };
+
+  const detachSelectedAudio = () => {
+    if (!selected) return;
+    apply((state) => detachAudio(state, selected.id));
+    toast.success("Áudio separado em trilha própria");
+  };
+
+  const goToCut = (direction: 1 | -1) => {
+    if (!project) return;
+    seek(nextCutTime(project, time, direction));
+  };
+
+  const playSelected = () => {
+    if (!selected) return;
+    playRange(selected.start, selected.start + selected.duration);
+  };
+
+  const toggleRegion = () => {
+    if (region) {
+      setRegion(null);
+      return;
+    }
+    if (selected) setRegion({ start: selected.start, end: selected.start + selected.duration });
+  };
 
   useEffect(() => {
     if (!project) return;
@@ -225,23 +310,24 @@ function EditorPage() {
     });
   };
 
-  const exportSubtitles = () => {
+  const exportSubtitles = (format: "srt" | "vtt" | "txt") => {
     if (!project) return;
     const cues = cuesFromProject(project);
     if (cues.length === 0) {
       toast.error("Nenhuma legenda na trilha de texto");
       return;
     }
+    const body = format === "srt" ? toSrt(cues) : format === "vtt" ? toVtt(cues) : toTxt(cues);
     downloadBlob(
-      new Blob([toSrt(cues)], { type: "text/plain;charset=utf-8" }),
-      `${project.name.toLowerCase().replace(/\s+/g, "-")}.srt`,
+      new Blob([body], { type: "text/plain;charset=utf-8" }),
+      `${project.name.toLowerCase().replace(/\s+/g, "-")}.${format}`,
     );
-    toast.success(`${cues.length} blocos exportados em SRT`);
+    toast.success(`${cues.length} blocos exportados em ${format.toUpperCase()}`);
   };
 
   const importSubtitles = async (file: File) => {
     const text = await file.text();
-    const cues = parseSubtitles(text);
+    const cues = parseSubtitleFile(file.name, text);
     if (cues.length === 0) {
       toast.error("Não encontrei blocos de legenda no arquivo");
       return;
@@ -332,6 +418,37 @@ function EditorPage() {
         event.preventDefault();
         if (event.shiftKey) editor.redo();
         else editor.undo();
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "c") {
+        event.preventDefault();
+        copySelected();
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v") {
+        event.preventDefault();
+        if (event.shiftKey) pasteSelectedStyle();
+        else pasteAtPlayhead();
+        return;
+      }
+      if (event.key === "Home") {
+        event.preventDefault();
+        seek(0);
+        return;
+      }
+      if (event.key === "End") {
+        event.preventDefault();
+        seek(duration);
+        return;
+      }
+      if (event.key === ",") {
+        event.preventDefault();
+        goToCut(-1);
+        return;
+      }
+      if (event.key === ".") {
+        event.preventDefault();
+        goToCut(1);
         return;
       }
       if (event.key === "Delete" || event.key === "Backspace") {
@@ -446,10 +563,13 @@ function EditorPage() {
               playing={playing}
               mediaVersion={mediaVersion}
               device={device}
+              previewRate={rate}
+              onlyAudio={audioOnly}
+              safeZone={safeZone}
             />
           </div>
 
-          <div className="flex items-center gap-1.5 border-t border-border bg-surface px-2 py-2">
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-border bg-surface px-2 py-2">
             <Button
               size="icon"
               variant="secondary"
@@ -466,6 +586,30 @@ function EditorPage() {
             >
               <SkipBack className="size-4" />
             </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Corte anterior"
+              onClick={() => goToCut(-1)}
+            >
+              <ChevronLeft className="size-4" />
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Próximo corte"
+              onClick={() => goToCut(1)}
+            >
+              <ChevronRight className="size-4" />
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Ir para o fim"
+              onClick={() => seek(duration)}
+            >
+              <SkipForward className="size-4" />
+            </Button>
             <span className="font-mono text-[0.7rem] tabular-nums text-muted-foreground">
               {formatDuration(time)} / {formatDuration(duration)}
             </span>
@@ -478,7 +622,77 @@ function EditorPage() {
             >
               <Repeat className="size-4" />
             </Button>
-            <div className="ml-auto flex items-center gap-1.5">
+            <Button
+              size="icon"
+              variant={region ? "secondary" : "ghost"}
+              aria-label="Repetir só o trecho selecionado"
+              aria-pressed={Boolean(region)}
+              disabled={!selected && !region}
+              onClick={toggleRegion}
+            >
+              <Repeat1 className="size-4" />
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="gap-1"
+              aria-label="Tocar só a seleção"
+              disabled={!selected}
+              onClick={playSelected}
+            >
+              <Play className="size-3.5" />
+              <span className="hidden text-[0.65rem] sm:inline">Seleção</span>
+            </Button>
+            <div className="ml-auto flex flex-wrap items-center gap-1.5">
+              <Select value={String(rate)} onValueChange={(value) => setRate(Number(value))}>
+                <SelectTrigger
+                  className="h-8 w-[78px] font-mono text-[0.65rem]"
+                  aria-label="Velocidade da prévia"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {[0.25, 0.5, 1, 1.5, 2].map((value) => (
+                    <SelectItem key={value} value={String(value)}>
+                      {value}x
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                size="icon"
+                variant={audioOnly ? "secondary" : "ghost"}
+                aria-label="Ouvir só o áudio"
+                aria-pressed={audioOnly}
+                onClick={() => setAudioOnly((value) => !value)}
+              >
+                <Ear className="size-4" />
+              </Button>
+              <Select
+                value={safeZone ?? "off"}
+                onValueChange={(value) =>
+                  setSafeZone(value === "off" ? null : (value as SafeZoneId))
+                }
+              >
+                <SelectTrigger
+                  className="h-8 w-[112px] font-mono text-[0.6rem]"
+                  aria-label="Guia de zona segura"
+                >
+                  <ShieldCheck className="size-3.5" />
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="off">Zona segura</SelectItem>
+                  {(safeZoneForAspect(project.aspect).length > 0
+                    ? safeZoneForAspect(project.aspect)
+                    : SAFE_ZONES
+                  ).map((zone) => (
+                    <SelectItem key={zone.id} value={zone.id}>
+                      {zone.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <Select
                 value={project.aspect}
                 onValueChange={(value) =>
@@ -543,6 +757,9 @@ function EditorPage() {
             onSelectClip={setSelectedClipId}
             onApply={apply}
             onFreeze={freezeFrame}
+            onCopy={copySelected}
+            onPaste={pasteAtPlayhead}
+            hasClipboard={Boolean(clipboard)}
           />
         </div>
 
@@ -561,11 +778,20 @@ function EditorPage() {
             onAddMusic={addMusic}
             onImportMedia={importFiles}
             onOpenExport={() => setExportOpen(true)}
+            onPasteStyle={pasteSelectedStyle}
+            hasStyleClipboard={Boolean(styleClipboard)}
+            onCopyStyle={copySelectedStyle}
           />
         </aside>
       </div>
 
-      <ExportDialog open={exportOpen} onOpenChange={setExportOpen} project={project} time={time} />
+      <ExportDialog
+        open={exportOpen}
+        onOpenChange={setExportOpen}
+        project={project}
+        time={time}
+        onApply={apply}
+      />
     </div>
   );
 }
