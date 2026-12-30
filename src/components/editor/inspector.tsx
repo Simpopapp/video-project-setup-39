@@ -1,13 +1,21 @@
 import {
+  ClipboardPaste,
+  Copy,
   Crown,
+  Eye,
+  EyeOff,
   FileDown,
   FileUp,
   Lock,
   Music2,
   Plus,
+  Repeat,
+  Scissors,
   Sparkles,
+  Unlock,
   Upload,
   Volume2,
+  VolumeX,
   Wand2,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -28,7 +36,13 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { TIER_LABEL, qualityLabel, type DeviceProfile } from "@/lib/editor/device";
-import { updateClip, updateClipFilter } from "@/lib/editor/project";
+import {
+  detachAudio,
+  loopClip,
+  setClipSpeed,
+  updateClip,
+  updateClipFilter,
+} from "@/lib/editor/project";
 import {
   ASPECT_RATIOS,
   BLEND_MODES,
@@ -40,7 +54,7 @@ import {
   TRANSITIONS,
   shapeById,
 } from "@/lib/editor/presets";
-import { formatDuration } from "@/lib/editor/time";
+import { clamp, formatDuration } from "@/lib/editor/time";
 import type { Clip, FilterSettings, Project, ShapeKind } from "@/lib/editor/types";
 import { cn } from "@/lib/utils";
 
@@ -117,6 +131,9 @@ export function Inspector({
   onAddMusic,
   onImportMedia,
   onOpenExport,
+  onPasteStyle,
+  onCopyStyle,
+  hasStyleClipboard,
 }: {
   project: Project;
   clip: Clip | null;
@@ -125,15 +142,20 @@ export function Inspector({
   onAddText: () => void;
   onAddCaption: () => void;
   onAddShape: (kind: ShapeKind) => void;
-  onExportSubtitles: () => void;
+  onExportSubtitles: (format: "srt" | "vtt" | "txt") => void;
   onImportSubtitles: (file: File) => void;
   onDetectSilence: () => void;
   onAddMusic: () => void;
   onImportMedia: (files: FileList) => void;
   onOpenExport: () => void;
+  onPasteStyle: () => void;
+  onCopyStyle: () => void;
+  hasStyleClipboard: boolean;
 }) {
   const [tab, setTab] = useState<TabId>("clip");
   const [copiedFilter, setCopiedFilter] = useState<FilterSettings | null>(null);
+  const [subtitleFormat, setSubtitleFormat] = useState<"srt" | "vtt" | "txt">("srt");
+  const [repeatTimes, setRepeatTimes] = useState(2);
   const fileInput = useRef<HTMLInputElement>(null);
   const subtitleInput = useRef<HTMLInputElement>(null);
 
@@ -232,10 +254,10 @@ export function Inspector({
                 <SliderField
                   label="Velocidade"
                   value={clip.speed}
-                  min={0.25}
-                  max={4}
+                  min={0.1}
+                  max={10}
                   step={0.05}
-                  onChange={(value) => patch({ speed: value })}
+                  onChange={(value) => onApply((state) => setClipSpeed(state, clip.id, value))}
                   format={(value) => `${value.toFixed(2)}x`}
                 />
                 <div className="flex items-center justify-between">
@@ -257,6 +279,95 @@ export function Inspector({
                       patch({ transform: { ...clip.transform, mirror: value } })
                     }
                   />
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  <Button
+                    size="sm"
+                    variant={clip.locked ? "secondary" : "ghost"}
+                    className="gap-1"
+                    aria-pressed={clip.locked}
+                    onClick={() => patch({ locked: !clip.locked })}
+                  >
+                    {clip.locked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />}
+                    {clip.locked ? "Travado" : "Travar"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={clip.hidden ? "secondary" : "ghost"}
+                    className="gap-1"
+                    aria-pressed={clip.hidden}
+                    onClick={() => patch({ hidden: !clip.hidden })}
+                  >
+                    {clip.hidden ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                    Ocultar
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={clip.muted ? "secondary" : "ghost"}
+                    className="gap-1"
+                    aria-pressed={clip.muted}
+                    onClick={() => patch({ muted: !clip.muted })}
+                  >
+                    {clip.muted ? (
+                      <VolumeX className="size-3.5" />
+                    ) : (
+                      <Volume2 className="size-3.5" />
+                    )}
+                    Silenciar
+                  </Button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Button size="sm" variant="ghost" className="gap-1" onClick={onCopyStyle}>
+                    <Copy className="size-3.5" /> Copiar estilo
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="gap-1"
+                    disabled={!hasStyleClipboard}
+                    onClick={onPasteStyle}
+                  >
+                    <ClipboardPaste className="size-3.5" /> Colar estilo
+                  </Button>
+                </div>
+
+                {clip.kind === "video" && clip.mediaId ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="w-full gap-1"
+                    onClick={() => onApply((state) => detachAudio(state, clip.id))}
+                  >
+                    <Scissors className="size-3.5" /> Separar áudio do vídeo
+                  </Button>
+                ) : null}
+
+                <div className="flex items-end gap-2">
+                  <div className="flex-1">
+                    <Field label="Repetir clipe" hint={`${repeatTimes}×`}>
+                      <Input
+                        type="number"
+                        min={2}
+                        max={20}
+                        value={repeatTimes}
+                        aria-label="Quantas vezes repetir o clipe"
+                        onChange={(event) =>
+                          setRepeatTimes(clamp(Number(event.target.value) || 2, 2, 20))
+                        }
+                        className="h-9"
+                      />
+                    </Field>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="gap-1"
+                    onClick={() => onApply((state) => loopClip(state, clip.id, repeatTimes))}
+                  >
+                    <Repeat className="size-3.5" /> Repetir
+                  </Button>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -707,8 +818,29 @@ export function Inspector({
               <Button size="sm" variant="ghost" className="gap-1" onClick={onAddCaption}>
                 <Sparkles className="size-3.5" /> Legenda
               </Button>
-              <Button size="sm" variant="ghost" className="gap-1" onClick={onExportSubtitles}>
-                <FileDown className="size-3.5" /> SRT
+              <Select
+                value={subtitleFormat}
+                onValueChange={(value) => setSubtitleFormat(value as "srt" | "vtt" | "txt")}
+              >
+                <SelectTrigger
+                  className="h-8 w-[74px] font-mono text-[0.65rem]"
+                  aria-label="Formato das legendas"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="srt">SRT</SelectItem>
+                  <SelectItem value="vtt">VTT</SelectItem>
+                  <SelectItem value="txt">TXT</SelectItem>
+                </SelectContent>
+              </Select>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="gap-1"
+                onClick={() => onExportSubtitles(subtitleFormat)}
+              >
+                <FileDown className="size-3.5" /> Exportar
               </Button>
               <Button
                 size="sm"
@@ -721,7 +853,7 @@ export function Inspector({
               <input
                 ref={subtitleInput}
                 type="file"
-                accept=".srt,.vtt,text/plain"
+                accept=".srt,.vtt,.txt,text/plain"
                 className="hidden"
                 onChange={(event) => {
                   const file = event.target.files?.[0];

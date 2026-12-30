@@ -1,5 +1,7 @@
 import {
+  ClipboardPaste,
   Copy,
+  CopyPlus,
   Eye,
   EyeOff,
   Lock,
@@ -16,6 +18,13 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { mediaUrl } from "@/lib/editor/media";
 import {
   MIN_CLIP,
@@ -55,6 +64,9 @@ export function Timeline({
   onSelectClip,
   onApply,
   onFreeze,
+  onCopy,
+  onPaste,
+  hasClipboard,
 }: {
   project: Project;
   time: number;
@@ -63,9 +75,13 @@ export function Timeline({
   onSelectClip: (id: string | null) => void;
   onApply: (updater: (project: Project) => Project) => void;
   onFreeze: () => void;
+  onCopy: () => void;
+  onPaste: () => void;
+  hasClipboard: boolean;
 }) {
   const [pxPerSecond, setPxPerSecond] = useState(44);
   const [snap, setSnap] = useState(true);
+  const [splitMode, setSplitMode] = useState<"clip" | "all">("clip");
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const previewRef = useRef<PreviewState | null>(null);
@@ -125,6 +141,7 @@ export function Timeline({
     event.stopPropagation();
     event.preventDefault();
     onSelectClip(clip.id);
+    if (clip.locked) return;
     dragRef.current = {
       clip,
       mode,
@@ -226,7 +243,12 @@ export function Timeline({
     .find((clip) => clip.id === selectedClipId);
 
   const splitAtPlayhead = () => {
-    if (selected && time > selected.start && time < selected.start + selected.duration) {
+    if (
+      splitMode === "clip" &&
+      selected &&
+      time > selected.start &&
+      time < selected.start + selected.duration
+    ) {
       onApply((projectState) => splitClip(projectState, selected.id, time));
       return;
     }
@@ -263,6 +285,18 @@ export function Timeline({
           <Scissors className="size-3.5" />
           <span className="hidden sm:inline">Dividir</span>
         </Button>
+        <Select value={splitMode} onValueChange={(value) => setSplitMode(value as "clip" | "all")}>
+          <SelectTrigger
+            className="h-8 w-[108px] font-mono text-[0.6rem]"
+            aria-label="Modo de divisão"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="clip">Clipe</SelectItem>
+            <SelectItem value="all">Todas as trilhas</SelectItem>
+          </SelectContent>
+        </Select>
         <Button
           size="sm"
           variant="ghost"
@@ -272,8 +306,22 @@ export function Timeline({
             selected && onApply((projectState) => duplicateClip(projectState, selected.id))
           }
         >
-          <Copy className="size-3.5" />
+          <CopyPlus className="size-3.5" />
           <span className="hidden sm:inline">Duplicar</span>
+        </Button>
+        <Button size="sm" variant="ghost" className="gap-1.5" disabled={!selected} onClick={onCopy}>
+          <Copy className="size-3.5" />
+          <span className="hidden sm:inline">Copiar</span>
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="gap-1.5"
+          disabled={!hasClipboard}
+          onClick={onPaste}
+        >
+          <ClipboardPaste className="size-3.5" />
+          <span className="hidden sm:inline">Colar</span>
         </Button>
         <Button
           size="sm"
@@ -433,7 +481,8 @@ export function Timeline({
                       className={cn(
                         "group absolute top-1 flex items-end overflow-hidden rounded-md border text-left transition-shadow",
                         isSelected ? "border-primary ring-2 ring-primary/40" : "border-border/80",
-                        track.locked ? "opacity-60" : "",
+                        track.locked || clip.locked ? "opacity-60" : "",
+                        clip.hidden ? "opacity-40" : "",
                       )}
                       style={{
                         left: start * pxPerSecond,
@@ -453,6 +502,13 @@ export function Timeline({
                       }}
                     >
                       <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
+                      {clip.locked || clip.hidden || clip.muted ? (
+                        <span className="absolute right-1 top-1 z-20 flex items-center gap-0.5 rounded bg-black/65 px-1 py-0.5 text-white/85">
+                          {clip.locked ? <Lock className="size-2.5" /> : null}
+                          {clip.hidden ? <EyeOff className="size-2.5" /> : null}
+                          {clip.muted ? <VolumeX className="size-2.5" /> : null}
+                        </span>
+                      ) : null}
                       <span className="relative z-10 flex w-full items-center justify-between gap-1 px-1.5 pb-1">
                         <span className="truncate text-[0.6rem] font-medium text-white/90">
                           {clip.kind === "text" ? (clip.text?.content ?? clip.label) : clip.label}

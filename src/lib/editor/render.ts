@@ -76,24 +76,39 @@ interface Line {
   width: number;
 }
 
-function layoutLines(ctx: CanvasRenderingContext2D, content: string, maxWidth: number): Line[] {
+/** Quebra de linha por largura: recalculada a cada quadro, então acompanha proporção, fonte e tamanho. */
+export function wrapWords(
+  content: string,
+  maxWidth: number,
+  measure: (text: string) => number,
+): string[] {
   const words = content.split(/\s+/).filter(Boolean);
-  const lines: Line[] = [];
-  let current: Line = { words: [], width: 0 };
-  const spaceWidth = ctx.measureText(" ").width;
+  const lines: string[] = [];
+  let current = "";
   for (const word of words) {
-    const width = ctx.measureText(word).width;
-    const projected = current.words.length === 0 ? width : current.width + spaceWidth + width;
-    if (projected > maxWidth && current.words.length > 0) {
+    const projected = current ? `${current} ${word}` : word;
+    if (current && measure(projected) > maxWidth) {
       lines.push(current);
-      current = { words: [{ text: word, width }], width };
+      current = word;
     } else {
-      current.words.push({ text: word, width });
-      current.width = projected;
+      current = projected;
     }
   }
-  if (current.words.length > 0) lines.push(current);
-  return lines.length > 0 ? lines : [{ words: [], width: 0 }];
+  if (current) lines.push(current);
+  return lines.length > 0 ? lines : [""];
+}
+
+function layoutLines(ctx: CanvasRenderingContext2D, content: string, maxWidth: number): Line[] {
+  const measure = (text: string) => ctx.measureText(text).width;
+  const spaceWidth = measure(" ");
+  return wrapWords(content, maxWidth, measure).map((line) => {
+    const words = line ? line.split(" ").map((text) => ({ text, width: measure(text) })) : [];
+    const width = words.reduce(
+      (sum, word, index) => sum + word.width + (index > 0 ? spaceWidth : 0),
+      0,
+    );
+    return { words, width };
+  });
 }
 
 function drawTextContent(
@@ -464,6 +479,7 @@ export function drawFrame(
   project: Project,
   time: number,
   media: RenderMedia,
+  options: { onlyAudio?: boolean } = {},
 ): void {
   const width = ctx.canvas.width;
   const height = ctx.canvas.height;
@@ -472,9 +488,15 @@ export function drawFrame(
   ctx.fillStyle = project.background;
   ctx.fillRect(0, 0, width, height);
 
+  if (options.onlyAudio) {
+    ctx.restore();
+    return;
+  }
+
   for (const track of project.tracks) {
     if (track.hidden) continue;
     for (const clip of track.clips) {
+      if (clip.hidden) continue;
       if (time < clip.start - 1e-3 || time >= clip.start + clip.duration - 1e-3) continue;
       drawClip(ctx, clip, time, width, height, media);
     }

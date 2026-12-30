@@ -21,7 +21,7 @@ function volumeAt(
   return clamp(gain, 0, 1);
 }
 
-export function syncMedia(project: Project, time: number, playing: boolean): void {
+export function syncMedia(project: Project, time: number, playing: boolean, previewRate = 1): void {
   const active = new Set<string>();
   for (const track of project.tracks) {
     for (const clip of track.clips) {
@@ -44,7 +44,7 @@ export function syncMedia(project: Project, time: number, playing: boolean): voi
         clip.duration,
       );
       element.volume = gain;
-      element.muted = track.muted || gain === 0;
+      element.muted = track.muted || clip.muted || gain === 0;
 
       if (clip.reversed) {
         if (!element.paused) element.pause();
@@ -71,7 +71,7 @@ export function syncMedia(project: Project, time: number, playing: boolean): voi
           const promise = element.play();
           if (promise && typeof promise.catch === "function") promise.catch(() => undefined);
         }
-        element.playbackRate = clamp(clip.speed, 0.25, 4);
+        element.playbackRate = clamp(clip.speed * previewRate, 0.1, 16);
       } else if (!element.paused) {
         element.pause();
       }

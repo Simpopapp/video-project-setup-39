@@ -44,6 +44,35 @@ export function toVtt(cues: Cue[]): string {
   return `WEBVTT\n\n${body}`;
 }
 
+export function toTxt(cues: Cue[]): string {
+  return cues
+    .map((cue) => cue.text.trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** TXT não carrega tempo: cada linha vira um bloco sequencial de 2,2 s. */
+export function parseTxt(input: string): Cue[] {
+  const lines = input
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  let cursor = 0;
+  return lines.map((text) => {
+    const cue = { start: cursor, duration: 2.2, text };
+    cursor += 2.2;
+    return cue;
+  });
+}
+
+export function parseSubtitleFile(name: string, input: string): Cue[] {
+  const cues = parseSubtitles(input);
+  if (cues.length > 0) return cues;
+  if (/\.txt$/i.test(name) || !input.includes("-->")) return parseTxt(input);
+  return cues;
+}
+
 function stripTags(input: string): string {
   return input
     .replace(/<[^>]+>/g, "")

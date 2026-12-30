@@ -1,7 +1,8 @@
-import { Crown, Download, Film, ImageDown, Loader2 } from "lucide-react";
+import { Crown, Download, Film, ImageDown, Loader2, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { SafeZoneGuides } from "@/components/editor/safe-zone-guides";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,9 +29,11 @@ import {
   exportFrameBlob,
   exportVideo,
   pickMimeType,
+  type FrameFormat,
 } from "@/lib/editor/export";
 import { premiumItems, projectDuration } from "@/lib/editor/project";
 import { EXPORT_PRESETS, exportSize } from "@/lib/editor/presets";
+import { safeZoneById, safeZoneForAspect, type SafeZoneId } from "@/lib/editor/safe-zones";
 import { bytesLabel, formatDuration } from "@/lib/editor/time";
 import type { Project } from "@/lib/editor/types";
 
@@ -50,17 +53,22 @@ export function ExportDialog({
   onOpenChange,
   project,
   time,
+  onApply,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   project: Project;
   time: number;
+  onApply: (updater: (project: Project) => Project) => void;
 }) {
   const [presetId, setPresetId] = useState("reels");
   const [fps, setFps] = useState(30);
   const [fromPlayhead, setFromPlayhead] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [frameFormat, setFrameFormat] = useState<FrameFormat>("png");
+  const [zoneId, setZoneId] = useState<SafeZoneId | null>(null);
+  const [frameUrl, setFrameUrl] = useState<string | null>(null);
   const [result, setResult] = useState<{ url: string; name: string; size: number } | null>(null);
   const cancelRef = useRef(false);
 
@@ -80,6 +88,28 @@ export function ExportDialog({
   }, [result]);
 
   useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    let url: string | null = null;
+    void exportFrameBlob(project, time, 720).then((blob) => {
+      if (!blob || cancelled) return;
+      url = URL.createObjectURL(blob);
+      setFrameUrl(url);
+    });
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [open, time, project]);
+
+  useEffect(() => {
+    if (!open) {
+      setFrameUrl(null);
+      setZoneId(null);
+    }
+  }, [open]);
+
+  useEffect(() => {
     if (preset.premium && preset.id !== "reels") {
       setFps(preset.fps);
     }
@@ -87,6 +117,18 @@ export function ExportDialog({
 
   const start = async () => {
     if (busy) return;
+    if (typeof navigator !== "undefined" && navigator.storage?.estimate) {
+      try {
+        const { quota = 0, usage = 0 } = await navigator.storage.estimate();
+        if (quota > 0 && quota - usage < estimate * 1.2) {
+          toast.warning("O espaço livre pode não bastar", {
+            description: `A exportação deve ocupar ~${bytesLabel(estimate)}. Libere espaço se o download falhar.`,
+          });
+        }
+      } catch {
+        // estimativa de armazenamento indisponível neste navegador
+      }
+    }
     cancelRef.current = false;
     setBusy(true);
     setProgress(0);
@@ -121,14 +163,29 @@ export function ExportDialog({
   };
 
   const exportFrame = async () => {
-    const blob = await exportFrameBlob(project, time, preset.height);
+    const blob = await exportFrameBlob(project, time, preset.height, frameFormat);
     if (!blob) {
       toast.error("Não foi possível capturar o quadro");
       return;
     }
-    downloadBlob(blob, `${slugify(project.name)}-quadro.png`);
-    toast.success("Quadro exportado em PNG");
+    downloadBlob(blob, `${slugify(project.name)}-quadro.${frameFormat === "jpeg" ? "jpg" : "png"}`);
+    toast.success(`Quadro exportado em ${frameFormat === "jpeg" ? "JPG" : "PNG"}`);
   };
+
+  const exportCover = async () => {
+    const coverTime = project.coverTime ?? 0;
+    const blob = await exportFrameBlob(project, coverTime, preset.height, frameFormat);
+    if (!blob) {
+      toast.error("Não foi possível capturar a capa");
+      return;
+    }
+    downloadBlob(blob, `${slugify(project.name)}-capa.${frameFormat === "jpeg" ? "jpg" : "png"}`);
+    toast.success(`Capa exportada (${formatDuration(coverTime)})`);
+  };
+
+  const zones = safeZoneForAspect(project.aspect);
+  const activeZone = safeZoneById(zoneId);
+  const remaining = busy ? Math.max(0, segment * (1 - progress)) : 0;
 
   return (
     <Dialog
@@ -223,6 +280,84 @@ export function ExportDialog({
             </div>
           </div>
 
+          <div className="space-y-2 rounded-lg border border-border/70 bg-surface/60 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 text-xs text-foreground">
+                <ShieldCheck className="size-3.5" /> Zona segura
+              </p>
+              <Select
+                value={zoneId ?? "off"}
+                onValueChange={(value) => setZoneId(value === "off" ? null : (value as SafeZoneId))}
+              >
+                <SelectTrigger
+                  className="h-8 w-[150px] font-mono text-[0.65rem]"
+                  aria-label="Guia de zona segura"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="off">Desligado</SelectItem>
+                  {zones.map((zone) => (
+                    <SelectItem key={zone.id} value={zone.id}>
+                      {zone.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {frameUrl ? (
+              <div className="relative overflow-hidden rounded-md border border-border/70">
+                <img src={frameUrl} alt="Quadro atual do projeto" className="w-full" />
+                <SafeZoneGuides zoneId={zoneId} />
+              </div>
+            ) : (
+              <p className="text-[0.7rem] text-muted-foreground">Prévia do quadro…</p>
+            )}
+            <p className="text-[0.7rem] text-muted-foreground">
+              {activeZone
+                ? `${activeZone.hint}. As guias nunca entram no arquivo.`
+                : "Escolha a rede para ver onde botões e legendas cobrem a tela."}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              value={frameFormat}
+              onValueChange={(value) => setFrameFormat(value as FrameFormat)}
+            >
+              <SelectTrigger
+                className="h-8 w-[110px] font-mono text-[0.65rem]"
+                aria-label="Formato do quadro"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="png">PNG</SelectItem>
+                <SelectItem value="jpeg">JPG</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="gap-1"
+              onClick={exportCover}
+              disabled={busy}
+            >
+              <ImageDown className="size-3.5" /> Exportar capa
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => onApply((state) => ({ ...state, coverTime: time }))}
+              disabled={busy}
+            >
+              Capa no playhead
+            </Button>
+            <span className="ml-auto font-mono text-[0.65rem] text-muted-foreground">
+              capa: {formatDuration(project.coverTime ?? 0)}
+            </span>
+          </div>
+
           {premium.length > 0 ? (
             <div className="rounded-lg border border-premium/40 bg-premium/10 p-3">
               <p className="flex items-center gap-1.5 text-xs font-medium text-premium">
@@ -252,7 +387,9 @@ export function ExportDialog({
                 <span className="flex items-center gap-1.5">
                   <Loader2 className="size-3.5 animate-spin" /> Gravando em tempo real…
                 </span>
-                <span className="font-mono">{Math.round(progress * 100)}%</span>
+                <span className="font-mono">
+                  {Math.round(progress * 100)}% · ~{formatDuration(remaining)} restante
+                </span>
               </div>
               <Progress value={progress * 100} />
               <p className="text-[0.7rem] text-muted-foreground">
