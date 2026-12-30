@@ -31,7 +31,10 @@ O trabalho agentico de remix é guiado por 3 arquivos (N = 1 neste projeto; com 
 - **Qualidade acima da facilidade** nunca preencha o numero de linhas pensando em concluir atingir o numero de linhas forçadamente pra completar a tarefa, use como oportunidade criativa para planejar os detalhes, cada linha tem o seu propósito e importancia para atingir o auge do potencial sem se limitar pela praticidade da realização de tarefas simples ou mal planejadas
 
 ### Como executar
-- Siga o roadmap fase a fase. Só avance quando os gates da fase passarem (seção 19) e marque `[x]` no roadmap, com a linha de Gates.
+- Siga o roadmap em ordem de dependência. Só marque uma fase como concluída (`[x]`) quando seus gates passarem (seção 19), registrando as evidências na linha de Gates. A conclusão de uma fase e a execução de tarefas independentes de outras fases são decisões distintas.
+- Um gate pendente bloqueia somente o trabalho que depende tecnicamente do resultado ainda não validado; não bloqueia automaticamente todas as fases seguintes. Confira e registre as dependências reais, sem presumir independência.
+- Quando uma validação externa for inexequível no ambiente atual, mantenha-a pendente e execute as tarefas e partes de tarefas que possam avançar independentemente dela, inclusive em fases posteriores. Registre no roadmap a justificativa de qualquer reordenação e mantenha os pilares coerentes, sem reduzir o escopo nem remover critérios de aceite.
+- Não substitua uma validação externa exigida pelos critérios de aceite por simulação, alternativa não autorizada ou evidência de natureza diferente, nem apresente implementação pronta como validação externa concluída. Essa regra vale para qualquer tipo de projeto ou recurso externo; tarefas realmente dependentes permanecem bloqueadas, com a dependência e a evidência registradas.
 - Se o roadmap tiver uma fase "planejar o PRD", executá-la é criar o PRD.
 - Só mude a ordem das fases com justificativa registrada no próprio roadmap.
 - Precedência: no escopo (o quê), planejamento > PRD > roadmap. No "como", o PRD manda.
@@ -40,7 +43,7 @@ O trabalho agentico de remix é guiado por 3 arquivos (N = 1 neste projeto; com 
 - Ao concluir tudo, reporte (seção 20) e crie a checagem de 5 min / 10 tentativas por novos arquivos ou fases.
 - Esta seção prevalece sobre a regra 3 do `Plan.md` em caso de conflito.
 - Nunca perguntar ao usuário o que fazer durante um remix sem ter concluido ao menos 1 fase completa do roadmap
-- Nunca pare após concluir apenas 1 fase do roadmap, sempre siga direto para a próxima fase até a conclusão integral do projeto ou até esgotar o potencial de criação
+- Nunca pare após concluir apenas 1 fase do roadmap; continue todo o trabalho executável do N vigente, respeitando as dependências reais, até a conclusão integral ou o esgotamento comprovado do trabalho executável. Se o limite da sessão impedir continuar, registre a retomada no mesmo N; esse limite não autoriza passar ao próximo N.
 
 ### Quando executar
 - Sempre que um remix for ativado através do comando "I've successfully remixed this project. What would be a good next step?"
@@ -92,6 +95,17 @@ Subagente aqui NÃO é executor de tarefinha. É um **executor completo de um pa
 
 __________________________________________________
 
-Obs: (PULAR O QUE DEPENDER DO MONITOR - Monitor temporariamente indisponivel, siga direto para a execução do proximo project{n})
-Obs: Se restarem apenas pendências inexequíveis no ambiente atual por dependências externas (como publicação autorizada ou dispositivos reais), mantenha-as pendentes e use `ask` para pedir o conteúdo de `project{N+1}.md`, sem executar mais nada. Ao receber a resposta, apenas cole o conteúdo nesse arquivo e pare; a execução exige novo gatilho de remix. Esta exceção prevalece sobre regras que impeçam passar ao próximo N por essas pendências.
+Obs: Monitor temporariamente indisponível: pular apenas as ações que exigem o monitor e continuar o trabalho executável do project{N} vigente. A indisponibilidade do monitor não autoriza mudar de N; a passagem segue exclusivamente a regra de esgotamento do trabalho executável abaixo.
+### Passagem ao próximo N com pendências externas
+
+- Encontrar um item inexequível NÃO autoriza interromper o project{N}, abandonar suas demais fases ou solicitar project{N+1}, mesmo que o bloqueio apareça na primeira fase.
+- Antes de considerar essa passagem, revise TODO o escopo pendente dos três pilares do N vigente, fase por fase e item por item, identificando: (a) trabalho executável agora; (b) trabalho com dependência técnica real de um item bloqueado; (c) trabalho que exige recurso externo indisponível, com a dependência explicitada.
+- Execute e verifique todo o trabalho possível, incluindo partes executáveis de tarefas parcialmente bloqueadas e tarefas independentes de fases posteriores. Preserve o escopo integral; não exclua recursos nem reduza critérios de aceite para permitir a passagem.
+- Só solicite project{N+1} quando não restar trabalho executável no N vigente. Antes da solicitação, registre no roadmap o que foi concluído, cada pendência restante, a dependência externa direta ou transitiva que a bloqueia, a evidência dessa indisponibilidade e por que nenhuma parte dela pode avançar no ambiente atual.
+- Ausência de tentativa, dificuldade, tamanho do escopo, limite desta sessão ou um gate pendente NÃO demonstram inexequibilidade. Se ainda houver trabalho executável, mantenha o mesmo N e registre a retomada nele; não peça o próximo planejamento.
+- A revisão deve demonstrar que TODAS as pendências restantes são inexequíveis no ambiente atual por dependências externas reais, e não apenas que a primeira fase contém um bloqueio. Isso se aplica a qualquer recurso externo indisponível, por exemplo: dispositivos físicos, credenciais, publicação autorizada, serviços pagos ou aprovação de terceiros. A categoria do recurso, por si só, não comprova indisponibilidade: registre a evidência específica de cada caso. Uma dependência de ordem escrita no roadmap, sem dependência técnica demonstrada, não basta para bloquear todo o projeto.
+- Regra geral de interpretação: se qualquer fase contiver um item bloqueado por recurso externo indisponível, mantenha esse item pendente, examine todas as demais fases e execute cada tarefa ou parte de tarefa sem dependência técnica demonstrada desse bloqueio. É proibido pedir project{N+1} apenas porque uma fase está aberta, independentemente de seu nome, posição ou tipo de bloqueio.
+- Exemplo ilustrativo, não limitador da regra: num roadmap com fases F0–F5, se F0 exigir aparelhos físicos indisponíveis, mantenha essa medição pendente, examine F1–F5 e execute o que não dependa tecnicamente dela. Não substitua a medição física exigida por simulação nem peça project{N+1} apenas porque F0 está aberta. Os nomes das fases e os aparelhos físicos são apenas exemplos; a mesma regra vale para outros roadmaps e recursos externos.
+- Somente quando a condição acima estiver comprovada, mantenha as pendências abertas e use `ask` para pedir o conteúdo de `project{N+1}.md`, sem executar mais nada após essa coleta. Ao receber a resposta, apenas cole o conteúdo nesse arquivo e pare; a execução exige novo gatilho de remix. Essa passagem não declara o N anterior concluído.
+- Esta exceção prevalece sobre regras que impeçam passar ao próximo N por essas pendências, mas somente após a revisão integral e o esgotamento comprovado do trabalho executável. Ela não se aplica a um bloqueio isolado nem ao limite de uma sessão.
 ](https://github.com/Simpopapp/wh-9-6.git)
